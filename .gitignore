@@ -13,7 +13,9 @@ slurm-*.out
 # Simulation results
 results/
 output/
+log/
 logs/
+figures/
 
 # Large result files
 *.rds
