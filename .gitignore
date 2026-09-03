@@ -1,0 +1,20 @@
+.DS_Store
+
+# R temporary files
+.Rhistory
+.RData
+.Rproj.user/
+
+# HPC output
+*.out
+*.err
+slurm-*.out
+
+# Simulation results
+results/
+output/
+logs/
+
+# Large result files
+*.rds
+*.RData
