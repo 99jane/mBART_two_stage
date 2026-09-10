@@ -22,7 +22,9 @@ figures/
 *.RData
 
 # Harm: only track R and shell scripts
-Harm/**
-!Harm/**/
-!Harm/**/*.R
-!Harm/**/*.sh
+Harm/*
+!Harm/code/
+
+Harm/code/*
+!Harm/code/*.R
+!Harm/code/*.sh

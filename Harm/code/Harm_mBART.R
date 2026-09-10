@@ -40,9 +40,15 @@ library(pROC)
 source("/scratch/jiayin99/mBART_two_stage/Harm/code/Harm_DGP.R")
 source("/scratch/jiayin99/mBART_two_stage/func.R")
 source("/scratch/jiayin99/mBART_two_stage/func_select.R")
+N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400;  n_min <- N_stage1*0.1; n_external <- 5000;
+#N_stage1 <- 600; m_enroll1 <- 600;  m_enroll2 <- 800;  n_min <- N_stage1*0.1; n_external <- 5000;
+N_total <- N_stage1 + Pool1 + Pool2 
+Delta_ind <- Delta_trial <- 0
 
 
-mean(dat_NAN$D); mean(dat_NAN$Y); mean(dat_NAN$S) 
+dat_NAN <- simulate_current(n = 1e6, seed = 2002)
+
+mean(dat_NAN$S) 
 with(dat_NAN, tapply(D, list(pair_id, Trt), mean))
 with(dat_NAN, tapply(Y, list(pair_id, Trt), mean))
 ATE_true <- ifelse(sum(dat_NAN$S == 1)==0, 0 , mean(dat_NAN$ate_true[dat_NAN$S == 1]))
@@ -51,20 +57,22 @@ ATE_true <- ifelse(sum(dat_NAN$S == 1)==0, 0 , mean(dat_NAN$ate_true[dat_NAN$S =
 ATE_list <- vector("list", R)
 PTE_list <- vector("list", R)
 ####set datset simulation summary
-result <- data.frame(id = numeric(R), 
+result <- data.frame(id = rep(NA_integer_, R), 
                      # Stage I subgroup identification assessed on external dataset + harmful subgroup detect proportion for check
                      H_accuracy = rep(NA_integer_, R), H_precision = rep(NA_integer_, R), H_sensitivity = rep(NA_integer_, R),
-                     H_ATE_true = rep(NA_integer_, R), H_ATE_hatS = rep(NA_integer_, R), H_AUC = rep(NA_integer_, R),
-                     H_predH_rate = rep(NA_integer_, R),
+                     H_specificity= rep(NA_integer_, R), H_ATE_true = rep(NA_integer_, R), H_ATE_hatS = rep(NA_integer_, R), H_AUC = rep(NA_integer_, R),
+                     H_predH_rate = rep(NA_integer_, R), 
                      
                      # Stage II subgroup identification assessed on external dataset
                      Bias = rep(NA_integer_, R), Bias_lcl = rep(NA_integer_, R), Bias_ucl = rep(NA_integer_, R), SD = rep(NA_integer_, R),
-                     Accuracy = rep(NA_integer_, R), Precision = rep(NA_integer_, R), Sensitivity = rep(NA_integer_, R),
+                     Accuracy = rep(NA_integer_, R), Precision = rep(NA_integer_, R), Sensitivity = rep(NA_integer_, R), Specificity = rep(NA_integer_, R),
+                     TP= rep(NA_integer_, R), TN= rep(NA_integer_, R), FP= rep(NA_integer_, R), FN= rep(NA_integer_, R),
                      ATE = rep(NA_integer_, R),  ATE_lcl = rep(NA_integer_, R),  ATE_ucl = rep(NA_integer_, R),  ATE_hatS = rep(NA_integer_, R),
                      MSE= rep(NA_integer_, R), MSE_est =  rep(NA_integer_, R), MSE_sel =  rep(NA_integer_, R), 
-                     AUC = rep(NA_integer_, R),
+                     AUC = rep(NA_integer_, R), AUC_stage2 = rep(NA_integer_, R),AUC_stage3 = rep(NA_integer_, R),
                      # At first and second enrichment prop in external population; true sensitive prop (hope to see increase)
                      S1_true_prop_enrolled= rep(NA_integer_, R), S2_true_prop_enrolled = rep(NA_integer_, R), 
+                     
                      
                      # Whole AED status + N_end 
                      P_true = rep(NA_integer_, R),  ATE_true = rep(NA_integer_, R), power= rep(NA_integer_, R),  
@@ -72,7 +80,6 @@ result <- data.frame(id = numeric(R),
                      
                      runtime_min = rep(NA_real_, R)
 )
-
 
 
 for (time in iter_start :iter_end){
@@ -101,7 +108,7 @@ for (time in iter_start :iter_end){
   train_stage1 <- as.data.frame(dat_stage1)
   test_stage1 <- make_test(train_stage1)
   
-  Fit_stage1 <-  compute_BART_Joint(train_stage1 , test_stage1 , train_stage1 , seed = time)
+  Fit_stage1 <-  quiet(compute_BART_Joint(train_stage1 , test_stage1 , train_stage1 , seed = time))
   model_stage1 <- Fit_stage1$model
   PTE_stage1 <- Fit_stage1$PTE_mcmc
   phi_stage1_harm <- compute_phi_harm(PTE_stage1, Delta_ind)
@@ -113,7 +120,7 @@ for (time in iter_start :iter_end){
   
   # whether meet Futility due to insufficient eligible or not; record harm detection result
   { # Compute Harmful subgroup identification and AUC on external data.
-    PTE_External <- predict_PTE_model( model_stage1, dat_external)$PTE
+    PTE_External <- quiet(predict_PTE_model( model_stage1, dat_external)$PTE)
     phi_External_harm <- compute_phi_harm(PTE_External, Delta_ind)
     in_A_external <- phi_External_harm < eta
     
@@ -128,6 +135,8 @@ for (time in iter_start :iter_end){
     result$H_accuracy[new_time] = (H_TP + H_TN) / nrow(dat_external)
     result$H_precision[new_time] = ifelse(length(harm_subgroup_pred) == 0, NA, H_TP/length(harm_subgroup_pred)  )
     result$H_sensitivity[new_time] = ifelse(length(harm_subgroup_idx)  == 0, NA, H_TP/length(harm_subgroup_idx)  )
+    result$H_specificity[new_time] = ifelse(length(harm_c_true)   == 0, NA,
+                                            H_TN / length(harm_c_true))
     
     result$H_ATE_hatS[new_time] <- ifelse(length(harm_subgroup_pred) == 0L, NA, mean(dat_external$ate_true[harm_subgroup_pred]))
     result$H_ATE_true[new_time] <- ifelse(length(harm_subgroup_idx) == 0L, NA, mean(dat_external$ate_true[harm_subgroup_idx]))
@@ -156,24 +165,24 @@ for (time in iter_start :iter_end){
   gc()
   
   interim <- interim + 1 
-  cat("Continue to Interim ", interim ,"\n")
+  cat(time,"th simulation continue to Interim ", interim ,"\n")
   # =========================
   # Time 1: screen Pool 1, stage1 + enroll1
   # =========================
   
-  screen1 <- screen_until_m(
+  screen1 <- quiet(screen_until_m(
     initial_pool = dat_pool1,
     m = m_enroll1,
     eligibility_fn = pool1_eligibility,
     draw_more_fn = draw_more_pool1,
     selection_seed = time,
     max_batches = 100L
-  )
+  ))
   
   enroll1 <- screen1$enroll
   
-  cat(
-    "Pool 1 enrollment completed: ", m_enroll1,
+  cat(time,
+    "th simulation on Pool 1 enrollment completed: ", m_enroll1,
     " participants enrolled after screening ", screen1$n_screened,
     " candidates in ", screen1$n_batches, " batch(es).\n",
     sep = ""
@@ -190,7 +199,7 @@ for (time in iter_start :iter_end){
   # =========================
   # Look stage II
   # =========================
-  Fit_stage2 <- compute_BART_Joint(train_stage2 , test_stage2 ,train_stage2 , seed = time)
+  Fit_stage2 <- quiet(compute_BART_Joint(train_stage2 , test_stage2 ,train_stage2 , seed = time))
   model_stage2 <- Fit_stage2$model
   PTE_stage2 <- Fit_stage2$PTE_mcmc
   phi_stage2 <- compute_phi_benefit(PTE_stage2, Delta_ind = 0) 
@@ -205,12 +214,12 @@ for (time in iter_start :iter_end){
   futil_stage2 <- ATESk_stage2$Futil
   dat_stage2 <- train_stage2
   
-  result$S1_true_prop_enrolled[new_time] <- mean(train_stage2$S)
+  result$S1_true_prop_enrolled[new_time] <- mean(enroll1$S)
   
   # Record beneficial result on when meet Futility or Efficacy stopping rule
   if (futil_stage2 | eff_stage2){
     # Compute sensitive subgroup identification and AUC on external data.
-    External_stage2 <- predict_PTE_model(model_stage2, dat_external)
+    External_stage2 <- quiet(predict_PTE_model(model_stage2, dat_external))
     PTE_External <- External_stage2$PTE
     External_post <- External_stage2$Train_post
     phi_External_benefit <- compute_phi_benefit(PTE_External, Delta_ind)
@@ -241,6 +250,9 @@ for (time in iter_start :iter_end){
     
     TP <- length(intersect(subgroup_pred, subgroup_idx))
     TN <- length(intersect(Sc_true, Sc_pred))
+    FP <- length(intersect(subgroup_pred, Sc_true))
+    FN <- length(intersect(Sc_pred, subgroup_idx))
+    
     result$Accuracy[new_time] = (TP + TN) / nrow(dat_external)
     
     result$Precision[new_time] = ifelse(length(subgroup_pred) == 0, NA,
@@ -248,6 +260,11 @@ for (time in iter_start :iter_end){
     
     result$Sensitivity[new_time] = ifelse(length(subgroup_idx)  == 0, NA,
                                           length(intersect(subgroup_pred, subgroup_idx))/length(subgroup_idx)  )
+    
+    result$Specificity[new_time] = ifelse(length(Sc_true)  == 0, NA,
+                                          length(intersect(Sc_true, Sc_pred))/length(Sc_true)  )
+    
+    result$TP[new_time]<- TP; result$FP[new_time]<- FP; result$FN[new_time]<- FN; result$TN[new_time]<- TN;
     
     result$ATE_hatS[new_time] <- ifelse (length(subgroup_pred) == 0L, NA, mean(dat_external$ate_true[subgroup_pred]))
     result$ATE[new_time] = mean(ATESk_External$ATE_s)
@@ -259,7 +276,7 @@ for (time in iter_start :iter_end){
     result$MSE[new_time] <-  mean((ATESk_External$ATE_s- ATE_true)^2) # ()^2/M
     
     # If no true sensitive subgroup exist; then set as NA
-    result$AUC[new_time] = ifelse(length(unique(dat_external$S)) == 2L,
+    result$AUC[new_time] <- result$AUC_stage2[new_time] <-  ifelse(length(unique(dat_external$S)) == 2L,
                                   as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
                                   NA_real_)
     
@@ -286,8 +303,8 @@ for (time in iter_start :iter_end){
     ATE_list[[new_time]] <- ATESk_stage2$ATE_s
     PTE_list[[new_time]] <- colMeans(PTE_stage2)
     rm( Fit_stage2, PTE_stage2, phi_stage2, ATESk_stage2, test_stage2 )
-    cat("Trial stops at ", time,"th iteration due to efficacy in ",interim + 1 ," interim \n")
     result$runtime_min[new_time] <- (proc.time()[["elapsed"]] - sim_start_time)/60
+    cat("Trial stops at ", time,"th iteration due to efficacy in ",interim + 1 ," interim \n")
     next
   } 
   
@@ -297,11 +314,11 @@ for (time in iter_start :iter_end){
   gc()
   
   interim <- interim + 1 
-  cat("Continue to Interim ", interim ,"\n")
+  cat(time,"th simulation continue to Interim ", interim ,"\n")
   # =========================
   # Time 2: screen Pool 2, stage 1+ enroll1 +enroll2
   # =========================
-  screen2 <- screen_until_m(
+  screen2 <- quiet(screen_until_m(
     initial_pool = dat_pool2,
     m = m_enroll2,
     eligibility_fn = function(candidate_batch) {
@@ -316,12 +333,12 @@ for (time in iter_start :iter_end){
     draw_more_fn = draw_more_pool2,
     selection_seed = time + 1000L,
     max_batches = 100L
-  )
+  ))
   
   enroll2 <- screen2$enroll
   
-  cat(
-    "Pool 2 enrollment completed: ", m_enroll2,
+  cat(time,
+    "th simulation on Pool 2 enrollment completed: ", m_enroll2,
     " participants enrolled after screening ", screen2$n_screened,
     " candidates in ", screen2$n_batches, " batch(es).\n",
     sep = ""
@@ -337,7 +354,7 @@ for (time in iter_start :iter_end){
   in_A_stage3 <- c(in_A_stage2, rep(TRUE, nrow(enroll2)))
   stopifnot(length(in_A_stage3) == nrow(train_stage3))
   test_stage3 <- make_test(as.data.frame(train_stage3))
-  Fit_stage3 <-  compute_BART_Joint(train_stage3 , test_stage3 ,train_stage3 , seed = time)
+  Fit_stage3 <-  quiet(compute_BART_Joint(train_stage3 , test_stage3 ,train_stage3 , seed = time))
   model_stage3 <- Fit_stage3$model
   PTE_stage3 <- Fit_stage3$PTE_mcmc
   phi_stage3 <- compute_phi_benefit(PTE_stage3, Delta_ind = 0) 
@@ -355,7 +372,7 @@ for (time in iter_start :iter_end){
   dat_stage3 <- train_stage3
   
   
-  External_stage3 <-predict_PTE_model(model_stage3, dat_external)
+  External_stage3 <-quiet(predict_PTE_model(model_stage3, dat_external))
   PTE_External <- External_stage3$PTE
   External_post <- External_stage3$Train_post
   phi_External_benefit <- compute_phi_benefit(PTE_External, Delta_ind)
@@ -385,6 +402,9 @@ for (time in iter_start :iter_end){
   
   TP <- length(intersect(subgroup_pred, subgroup_idx))
   TN <- length(intersect(Sc_true, Sc_pred))
+  FP <- length(intersect(subgroup_pred, Sc_true))
+  FN <- length(intersect(Sc_pred, subgroup_idx))
+  
   result$Accuracy[new_time] = (TP + TN) / nrow(dat_external)
   
   result$Precision[new_time] = ifelse(length(subgroup_pred) == 0, NA,
@@ -392,6 +412,10 @@ for (time in iter_start :iter_end){
   
   result$Sensitivity[new_time] = ifelse(length(subgroup_idx)  == 0, NA,
                                         length(intersect(subgroup_pred, subgroup_idx))/length(subgroup_idx)  )
+  
+  result$Specificity[new_time] = ifelse(length(Sc_true)  == 0, NA,
+                                        length(intersect(Sc_true, Sc_pred))/length(Sc_true)  )
+  result$TP[new_time]<- TP; result$FP[new_time]<- FP; result$FN[new_time]<- FN; result$TN[new_time]<- TN;
   
   result$ATE_hatS[new_time] <- ifelse (length(subgroup_pred) == 0L, NA, mean(dat_external$ate_true[subgroup_pred]))
   result$ATE[new_time] = mean(ATESk_External$ATE_s)
@@ -402,9 +426,9 @@ for (time in iter_start :iter_end){
   result$MSE_sel[new_time] <- mean(result$ATE_hatS[new_time]- ATE_true)^2
   result$MSE[new_time] <-  mean((ATESk_External$ATE_s- ATE_true)^2) # ()^2/M
   
-  result$S2_true_prop_enrolled[new_time] <- mean(train_stage3$S)
+  result$S2_true_prop_enrolled[new_time] <- mean(enroll2$S)
   # If no true sensitive subgroup exist; then set as NA
-  result$AUC[new_time] = ifelse(length(unique(dat_external$S)) == 2L,
+  result$AUC[new_time] <- result$AUC_stage3[new_time] <-  ifelse(length(unique(dat_external$S)) == 2L,
                                 as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
                                 NA_real_)
   
@@ -428,6 +452,8 @@ for (time in iter_start :iter_end){
     cat("Trial stops at ", time,"th iteration due to final non-efficacy in ",interim + 1 ," interim \n")
   } 
   
+  result$runtime_min[new_time] <- (proc.time()[["elapsed"]] - sim_start_time)/60
+  
   ATE_list[[new_time]] <- ATESk_stage3$ATE_s
   PTE_list[[new_time]] <- colMeans(PTE_stage3)
   
@@ -436,29 +462,28 @@ for (time in iter_start :iter_end){
   gc()
   
   dir.create(data_outdir, recursive = TRUE, showWarnings = FALSE)
-  setwd(data_outdir)
   saveRDS(list(ATE_list, PTE_list),
-          file = file.path(data_outdir, paste0("Harm_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000), "_train",Pool1,"_test",Pool2,"_s",iter_start,"_e",iter_end, ".rds")
+          file = file.path(data_outdir, 
+          paste0("Harm_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000), "_train",Pool1,"_test",Pool2,"_s",iter_start,"_e",iter_end, ".rds")
           ))
   
   dir.create(results_outdir, recursive = TRUE, showWarnings = FALSE)
-  setwd(results_outdir)
   saveRDS(list(result),
           file = file.path(results_outdir, paste0("Harm_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000),"_train",Pool1,"_test",Pool2, "_s",iter_start,"_e",iter_end, ".rds")
           ))
   
+  cat("Succesfully saved ! \n")
 }
 
 
 dir.create(data_outdir, recursive = TRUE, showWarnings = FALSE)
-setwd(data_outdir)
 saveRDS(list(ATE_list,PTE_list),
         file = file.path(data_outdir, paste0("Harm_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000), "_train",Pool1,"_test",Pool2,"_s",iter_start,"_e",iter_end, ".rds")
         ))
 
 
 dir.create(results_outdir, recursive = TRUE, showWarnings = FALSE)
-setwd(results_outdir)
 saveRDS(list(result),
         file = file.path(results_outdir, paste0("Harm_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000), "_train",Pool1,"_test",Pool2, "_s",iter_start,"_e",iter_end, ".rds")
         ))
+cat("Whole code result Succesfully saved ! \n")
