@@ -20,3 +20,9 @@ figures/
 # Large result files
 *.rds
 *.RData
+
+# Harm: only track R and shell scripts
+Harm/**
+!Harm/**/
+!Harm/**/*.R
+!Harm/**/*.sh
