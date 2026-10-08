@@ -5,7 +5,7 @@ Pool1     <- as.numeric(args[3])
 Pool2     <- as.numeric(args[4])
 eta       <- as.numeric(args[5])
 r=c(0,1,2)
-c = 0.005
+c = 0.001
 gamma_eff <- 1 - c *r
 R <- iter_end - iter_start + 1
 
@@ -40,8 +40,9 @@ library(pROC)
 source("/scratch/jiayin99/mBART_two_stage/Harm/code/Harm_DGP.R")
 source("/scratch/jiayin99/mBART_two_stage/func.R")
 source("/scratch/jiayin99/mBART_two_stage/func_select.R")
-N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400;  n_min <- N_stage1*0.1; n_external <- 5000;
-#N_stage1 <- 600; m_enroll1 <- 600;  m_enroll2 <- 800;  n_min <- N_stage1*0.1; n_external <- 5000;
+#N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400;  n_min <- N_stage1*0.1; n_external <- 5000;
+N_stage1 <- 2000; m_enroll1 <- 1000;  m_enroll2 <- 2000;  n_min <- N_stage1*0.1; n_external <- 5000;
+Pool1 <- Pool2 <- 4000
 N_total <- N_stage1 + Pool1 + Pool2 
 Delta_ind <- Delta_trial <- 0
 

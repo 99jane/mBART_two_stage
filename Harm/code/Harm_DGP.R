@@ -214,15 +214,15 @@ simulate_current <- function(n, seed) {
   ) 
 }
 
-
-N_stage1 <- 1800      # 60%
-m_enroll1 <- 600      # 累计2400，即80%
-m_enroll2 <- 600      # 累计3000，即100%
+N_total <- 5000
+N_stage1 <- N_total*0.4      # 40%
+m_enroll1 <- N_total*0.2     # 60%
+m_enroll2 <- N_total*0.4      # 100%
 
 n_min <- N_stage1 * 0.1   # 180
 n_external <- 5000
 
-N_total <- N_stage1 + Pool1 + Pool2 
+
 Delta_ind <- Delta_trial <- 0
 
 

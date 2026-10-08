@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=Harm_Tree_500
-#SBATCH --time=08:00:00
+#SBATCH --time=24:00:00
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=25G
 #SBATCH --array=1-350%350

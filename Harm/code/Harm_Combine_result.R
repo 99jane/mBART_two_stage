@@ -15,7 +15,7 @@ GP_threshold <- 0.7
 result_sense <- list()
 
 for (eta in c(60,65,70, 75, 80, 85, 90)) {
-  pattern_mtree <- sprintf("Harm_mBART_eta%d_eff5_train3000.*\\.rds$", eta)
+  pattern_mtree <- sprintf("Harm_mBART_eta%d_eff1_train4000.*\\.rds$", eta)
   
   files_mtree <- list.files(pattern = pattern_mtree, full.names = TRUE)
   list_of_mtree_lists <- lapply(files_mtree, readRDS)
@@ -42,6 +42,13 @@ for (eta in c(60,65,70, 75, 80, 85, 90)) {
                              (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0),
            RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel)
     )  %>% filter(!is.na(id)) 
+  
+  group_mtree <- result_mtree %>%
+    count(N_end, status) %>%
+    group_by(N_end) %>%
+    mutate(prop_within_Nend = n / nrow( result_mtree )*100) %>%
+    ungroup()
+  group_mtree 
   
   summary_mtree_row <- colMeans(result_mtree%>%dplyr::select(-status)  ,na.rm = TRUE) %>% 
     as.data.frame() %>%   t() %>% as.data.frame()
@@ -88,12 +95,13 @@ for (eta in c(60,65,70, 75, 80, 85, 90)) {
   summary_tree_row <- colMeans(result_tree%>%dplyr::select(-status)  ,na.rm = TRUE) %>% 
     as.data.frame() %>%   t() %>% as.data.frame() 
   
-  result_tree %>%
+  group_tree <- result_tree %>%
     count(N_end, status) %>%
     group_by(N_end) %>%
     mutate(prop_within_Nend = n / nrow( result_tree )) %>%
     ungroup()
   
+  group_tree 
   result_sense_BART[[length(result_sense_BART) + 1]] <- summary_tree_row
 }
 
@@ -108,7 +116,7 @@ final_combined %>% filter(eta == 0.8)
 ########## BHM result summary
 result_sense_bhm <- list()
 for (eta in c(60,65,70, 75, 80, 85, 90)) {
-  pattern_bhm <- sprintf("Harm_BHM_eta%d_eff5_train3000.*\\.rds$", eta)
+  pattern_bhm <- sprintf("Harm_BHM_eta%d_eff1_train3000.*\\.rds$", eta)
   
   files_bhm <- list.files(pattern = pattern_bhm, full.names = TRUE)
   list_of_bhm_lists <- lapply(files_bhm, readRDS)
@@ -137,6 +145,14 @@ for (eta in c(60,65,70, 75, 80, 85, 90)) {
            RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel)
     )  %>% filter(!is.na(id)) 
   
+  group_bhm <- result_bhm %>%
+    count(N_end, status) %>%
+    group_by(N_end) %>%
+    mutate(prop_within_Nend = n / nrow( result_bhm )) %>%
+    ungroup()
+  
+  group_bhm
+  
   summary_bhm_row <- colMeans(result_bhm%>%dplyr::select(-status)  ,na.rm = TRUE) %>% 
     as.data.frame() %>%   t() %>% as.data.frame() 
   
@@ -145,7 +161,7 @@ for (eta in c(60,65,70, 75, 80, 85, 90)) {
 final_result_bhm <- do.call(rbind, result_sense_bhm) %>% mutate(Model="BHM")
 final_result_bhm
 
-col_need <- c("P_true", "H_accuracy", "H_precision", "H_sensitivity","H_AUC", "power", "eta","N_end", "runtime_min", "Model")
+col_need <- c("P_true", "H_accuracy", "H_precision", "H_sensitivity","H_specificity","H_AUC", "power", "eta","N_end", "runtime_min", "Model")
 final_combined <- rbind(final_result_BART[,col_need],
                         final_result_mBART[,col_need],
                         final_result_bhm[,col_need])

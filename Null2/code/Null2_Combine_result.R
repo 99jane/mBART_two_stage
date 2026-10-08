@@ -109,7 +109,7 @@ final_combined %>% filter(eta == 0.8)
 ########## BHM result summary
 result_sense_bhm <- list()
 for (eta in c(60,65,70, 75, 80, 85, 90)) {
-  pattern_bhm <- sprintf("Null2_BHM_eta%d_eff5_train3000.*\\.rds$", eta)
+  pattern_bhm <- sprintf("Null2_BHM_eta%d_eff1_train3000.*\\.rds$", eta)
   
   files_bhm <- list.files(pattern = pattern_bhm, full.names = TRUE)
   list_of_bhm_lists <- lapply(files_bhm, readRDS)

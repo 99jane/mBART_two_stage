@@ -138,16 +138,16 @@ fig1
 # =========================================================
 
 fig2_dat <- dat %>%
-  dplyr::select(Model, Scenario, eta, effc, Accuracy, Precision, Sensitivity, AUC) %>%
+  dplyr::select(Model, Scenario, eta, effc, Accuracy, Precision, Sensitivity, Specificity) %>%
   pivot_longer(
-    cols = c(Accuracy, Precision, Sensitivity, AUC),
+    cols = c(Sensitivity,  Precision, Specificity),
     names_to = "Metric",
     values_to = "Value"
   ) %>%
   mutate(
     Metric = factor(
       Metric,
-      levels = c("accuracy", "Precision", "Sensitivity", "AUC")
+      levels = c("Sensitivity", "Precision",  "Specificity")
     )
   )%>%
   mutate(
@@ -281,23 +281,17 @@ fig4
 # =========================================================
 
 fig5_dat <- dat %>%
-  dplyr::select(Model, Scenario, eta, effc, GP1, GP2, GP3) %>%
+  dplyr::select(Model, Scenario, eta, effc,AUC, GP_Acc, GP_F1) %>%
   pivot_longer(
-    cols = c(GP1, GP2, GP3,GP_F1),
+    cols = c(AUC,GP_Acc,GP_F1),
     names_to = "Metric",
     values_to = "Value"
   ) %>%
   mutate(
-    Metric = factor(Metric, levels = c("GP1", "GP2", "GP3"))
+    Metric = factor(Metric, levels = c("AUC","GP_Acc", "GP_F1"))
   )%>%
   mutate(
-    effc = recode(
-      effc,
-      "effc = 1" = "Strict",
-      "effc = 2" = "Flexible"   
-    ),
-    
-    Scenario = recode(
+     Scenario = recode(
       Scenario,
       "DGP1" = "Data Generating Process 1",
       "DGP2" = "Data Generating Process 2",
@@ -305,9 +299,8 @@ fig5_dat <- dat %>%
     ),
     Metric = recode(
       Metric,
-      "GP1" = "GP Accuracy",
-      "GP2" = "GP Precision",
-      "GP3" = "GP Sensitivity"   
+      "GP_Acc" = "GP BA",
+      "GP_F1" = "GP F1"   
     ),
   )
 
@@ -317,7 +310,6 @@ fig5 <- ggplot(
     x = eta,
     y = Value,
     color = Model,
-    linetype = effc,
     group = interaction(Model, effc)
   )
 ) +

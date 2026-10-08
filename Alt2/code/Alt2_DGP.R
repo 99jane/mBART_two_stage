@@ -127,7 +127,7 @@ simulate_current <- function(n, seed) {
   simulate_DGP2_Alt_single(
     n = n,
     seed = seed,
-    sigmaU = 0.5, rho    = 0.7,
+    sigmaU = 0.5, rho  = 0.7,
     target_prevD = 0.4, target_RD_sens = 0.15,
     target_prevY  =  0.5 , target_RD_sensY = 0.1 ,
     Delta_ind = 0

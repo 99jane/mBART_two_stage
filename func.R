@@ -249,7 +249,7 @@ compute_BART_MONO<- function(train, test, test_origin, seed = time) {
 }
 
 fit_bhm_once <- function(stan_file, train_df, Xnames,
-                         chains=3, iter=4000, warmup=2000, seed=time) {
+                         chains=3, iter=5000, warmup=2000, seed=time) {
   set.seed(seed)
   sc <- scale_train(train_df, Xnames)
   stan_data <- list(

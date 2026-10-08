@@ -40,7 +40,7 @@ library(pROC)
 source("/scratch/jiayin99/mBART_two_stage/Harm/code/Harm_DGP.R")
 source("/scratch/jiayin99/mBART_two_stage/func.R")
 source("/scratch/jiayin99/mBART_two_stage/func_select.R")
-N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400;  n_min <- N_stage1*0.1; n_external <- 5000;
+#N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400;  n_min <- N_stage1*0.1; n_external <- 5000;
 #N_stage1 <- 600; m_enroll1 <- 600;  m_enroll2 <- 800;  n_min <- N_stage1*0.1; n_external <- 5000;
 N_total <- N_stage1 + Pool1 + Pool2 
 Delta_ind <- Delta_trial <- 0

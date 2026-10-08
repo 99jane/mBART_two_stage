@@ -1,8 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=Harm_mBART_500
-#SBATCH --time=12:00:00
+#SBATCH --time=24:00:00
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=25G
+#SBATCH --mem=40G
 #SBATCH --array=1-350%350
 #SBATCH --output=/scratch/jiayin99/mBART_two_stage/Harm/log/slurm_%A_%a.out
 #SBATCH --error=/scratch/jiayin99/mBART_two_stage/Harm/log/slurm_%A_%a.err
