@@ -126,6 +126,14 @@ screen_until_m <- function(initial_pool, m, eligibility_fn, draw_more_fn,
 }
 
 
+# Apply the fixed Stage I eligibility rule and the current benefit rule to the same rows.
+benefit_membership_in_A <- function(phi_benefit, in_A, eta) {
+  if (!is.logical(in_A) || length(in_A) != length(phi_benefit) || anyNA(in_A)) {
+    stop("in_A must contain one non-missing logical value per benefit score")
+  }
+  in_A & (phi_benefit >= eta)
+}
+
 # Compute posterior subgroup-ATE draws for the Stage II subgroup
 # S_k = A_hat_1 intersect {phi_k^+ >= eta}. The logical vector in_A fixes the
 # Stage I harm-exclusion decision; it must not be re-estimated at later looks.
@@ -137,13 +145,8 @@ compute_ATESk_benefit_in_A <- function(PTE_mcmc, in_A, eta, n_min = 40,
   if (nrow(PTE_mcmc) == 0L || ncol(PTE_mcmc) == 0L) {
     stop("PTE_mcmc must be a non-empty posterior-draw matrix")
   }
-  if (!is.logical(in_A) || length(in_A) != ncol(PTE_mcmc) ||
-      anyNA(in_A)) {
-    stop("in_A must contain one non-missing logical value per PTE column")
-  }
-  
   phi_benefit <- compute_phi_benefit(PTE_mcmc, Delta_ind)
-  idx_sens <- which(in_A & phi_benefit >= eta)
+  idx_sens <- which(benefit_membership_in_A(phi_benefit, in_A, eta))
   nS_sens <- length(idx_sens)
   
   if (nS_sens < n_min) {
@@ -156,7 +159,7 @@ compute_ATESk_benefit_in_A <- function(PTE_mcmc, in_A, eta, n_min = 40,
     ))
   }
   
-  ATE_sens <- rowMeans(PTE_mcmc[, idx_sens, drop = FALSE], na.rm = TRUE)
+  ATE_sens <- subgroup_ate_draws(PTE_mcmc, idx_sens)
   Futil_prob <- mean(ATE_sens < Delta_trial, na.rm = TRUE)
   
   if (Futil_prob > gamma_futil) {

@@ -40,9 +40,10 @@ library(pROC)
 source("/scratch/jiayin99/mBART_two_stage/Alt3/code/Alt3_DGP.R")
 source("/scratch/jiayin99/mBART_two_stage/func.R")
 source("/scratch/jiayin99/mBART_two_stage/func_select.R")
-N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400;  n_min <- N_stage1*0.1; n_external <- 5000;
+N_stage1 <- 400; m_enroll1 <- 200;  m_enroll2 <- 400; n_external <- 5000;
 #N_stage1 <- 600; m_enroll1 <- 600;  m_enroll2 <- 800;  n_min <- N_stage1*0.1; n_external <- 5000;
 N_total <- N_stage1 + Pool1 + Pool2 
+rho_min_eligible <- 0.10; rho_min_sensitive <- 0.10
 Delta_ind <- Delta_trial <- 0
 
 
@@ -70,7 +71,7 @@ result <- data.frame(id = rep(NA_integer_, R),
                      ATE = rep(NA_integer_, R),  ATE_lcl = rep(NA_integer_, R),  ATE_ucl = rep(NA_integer_, R),  ATE_hatS = rep(NA_integer_, R),
                      MSE= rep(NA_integer_, R), MSE_est =  rep(NA_integer_, R), MSE_sel =  rep(NA_integer_, R), 
                      AUC = rep(NA_integer_, R), AUC_stage2 = rep(NA_integer_, R),AUC_stage3 = rep(NA_integer_, R),
-                     # At first and second enrichment prop in external population; true sensitive prop (hope to see increase)
+                     # True sensitive proportion among newly enrolled participants
                      S1_true_prop_enrolled= rep(NA_integer_, R), S2_true_prop_enrolled = rep(NA_integer_, R), 
                      
                      
@@ -78,7 +79,10 @@ result <- data.frame(id = rep(NA_integer_, R),
                      P_true = rep(NA_integer_, R),  ATE_true = rep(NA_integer_, R), power= rep(NA_integer_, R),  
                      status = rep(NA_character_, R), eta = rep(NA_integer_, R), N_end = rep(NA_integer_, R),
                      
-                     runtime_min = rep(NA_real_, R)
+                     runtime_min = rep(NA_real_, R),
+                     rho_hat_eligible = rep(NA_real_, R),
+                     rho_hat_stage2 = rep(NA_real_, R),
+                     rho_hat_stage3 = rep(NA_real_, R)
 )
 
 
@@ -111,13 +115,6 @@ for (time in iter_start :iter_end){
   Fit_stage1 <-  quiet(compute_BART_Joint(train_stage1 , test_stage1 , train_stage1 , seed = time))
   model_stage1 <- Fit_stage1$model
   PTE_stage1 <- Fit_stage1$PTE_mcmc
-  phi_stage1_harm <- compute_phi_harm(PTE_stage1, Delta_ind)
-  # Fixed Stage I membership in A for the original 400 participants.
-  in_A_stage1 <- phi_stage1_harm < eta
-  ATESk_stage1 <- compute_ATESk_harm(PTE_stage1, eta=eta, n_min_eligible = nrow(train_stage1)*0.1 , Delta_ind = Delta_ind)
-  ## After performance assessed on external data, now make decision
-  futil_stage1 <- ATESk_stage1$Futil
-  
   # whether meet Futility due to insufficient eligible or not; record harm detection result
   { # Compute Harmful subgroup identification and AUC on external data.
     PTE_External <- quiet(predict_PTE_model( model_stage1, dat_external)$PTE)
@@ -148,20 +145,24 @@ for (time in iter_start :iter_end){
                                      NA_real_)
   }
   
+  rho_hat_eligible <- mean(in_A_external)
+  result$rho_hat_eligible[new_time] <- rho_hat_eligible
+  futil_stage1 <- rho_hat_eligible < rho_min_eligible
+
   if (futil_stage1){ #
     result$status[new_time] = "Ful_ineligible"
     result$power[new_time] <- 0
     result$N_end[new_time] <- nrow(dat_stage1)
     ATE_list[[new_time]] <- rep(NA_real_, nrow(PTE_stage1))
     PTE_list[[new_time]] <- colMeans(PTE_stage1)
-    rm(Fit_stage1, PTE_stage1, ATESk_stage1, test_stage1,PTE_External,phi_External_harm)
+    rm(Fit_stage1, PTE_stage1, test_stage1,PTE_External,phi_External_harm)
     gc()
     cat("Trial stops at ", time,"th iteration due to ineligible recuitment fultility at stage I \n")
     result$runtime_min[new_time] <- (proc.time()[["elapsed"]] - sim_start_time)/60
     next
   }
   
-  rm(Fit_stage1, PTE_stage1, ATESk_stage1, test_stage1,PTE_External,phi_External_harm)
+  rm(Fit_stage1, PTE_stage1, test_stage1,PTE_External,phi_External_harm)
   gc()
   
   interim <- interim + 1 
@@ -192,26 +193,33 @@ for (time in iter_start :iter_end){
   # accrue to stage2
   train_stage2 <- rbind(dat_stage1, enroll1)
   train_stage2 <- as.data.frame(train_stage2)
-  # All newly enrolled participants passed the fixed Stage I non-harm rule.
-  in_A_stage2 <- c(in_A_stage1, rep(TRUE, nrow(enroll1)))
-  stopifnot(length(in_A_stage2) == nrow(train_stage2))
   test_stage2 <- make_test(as.data.frame(train_stage2))
   # =========================
   # Look stage II
   # =========================
   Fit_stage2 <- quiet(compute_BART_Joint(train_stage2 , test_stage2 ,train_stage2 , seed = time))
   model_stage2 <- Fit_stage2$model
-  PTE_stage2 <- Fit_stage2$PTE_mcmc
-  phi_stage2 <- compute_phi_benefit(PTE_stage2, Delta_ind = 0) 
-  ATESk_stage2 <- compute_ATESk_benefit_in_A(
-    PTE_stage2, in_A = in_A_stage2, eta = eta,
-    n_min = nrow(train_stage2) * 0.1,
-    Delta_ind = Delta_ind, Delta_trial = Delta_trial
-  )
+  # Assess size and average predicted treatment effects over the external reference population.
+  External_stage2 <- quiet(predict_PTE_model(model_stage2, dat_external))
+  PTE_External <- External_stage2$PTE
+  phi_External_benefit <- compute_phi_benefit(PTE_External, Delta_ind)
   
-  post_eff_stage2 <- posterior_prob_eff(ATESk_stage2$ATE_s, Delta_trial)
-  eff_stage2 <- isTRUE(!is.na(post_eff_stage2) && post_eff_stage2  > gamma_eff[interim + 1])
-  futil_stage2 <- ATESk_stage2$Futil
+  in_S2_external <- benefit_membership_in_A(phi_External_benefit, in_A_external, eta)
+  subgroup_pred <- which(in_S2_external)
+  rho_hat_stage2 <- mean(in_S2_external)
+  result$rho_hat_stage2[new_time] <- rho_hat_stage2
+  size_futil_stage2 <- rho_hat_stage2 < rho_min_sensitive
+  PTE_stage2 <- Fit_stage2$PTE_mcmc
+  ATE_s_stage2 <- rep(NA_real_, nrow(PTE_External))
+  eff_stage2 <- FALSE
+  treat_futil_stage2 <- FALSE
+  if (!size_futil_stage2) {
+    ATE_s_stage2 <- subgroup_ate_draws(PTE_External, subgroup_pred)
+    post_eff_stage2 <- posterior_prob_eff(ATE_s_stage2, Delta_trial)
+    eff_stage2 <- post_eff_stage2 > gamma_eff[interim + 1]
+    treat_futil_stage2 <- mean(ATE_s_stage2 < Delta_trial, na.rm = TRUE) > 0.8
+  }
+  futil_stage2 <- size_futil_stage2 || treat_futil_stage2
   dat_stage2 <- train_stage2
   
   result$S1_true_prop_enrolled[new_time] <- mean(enroll1$S)
@@ -219,23 +227,9 @@ for (time in iter_start :iter_end){
   # Record beneficial result on when meet Futility or Efficacy stopping rule
   if (futil_stage2 | eff_stage2){
     # Compute sensitive subgroup identification and AUC on external data.
-    External_stage2 <- quiet(predict_PTE_model(model_stage2, dat_external))
-    PTE_External <- External_stage2$PTE
     External_post <- External_stage2$Train_post
-    phi_External_benefit <- compute_phi_benefit(PTE_External, Delta_ind)
     score_External_benefit_in_A <- phi_External_benefit
-    
-    ATESk_External <- compute_ATESk_benefit_in_A(
-      PTE_External,
-      in_A = in_A_external,
-      eta = eta,
-      n_min = 1,
-      Delta_ind = Delta_ind,
-      Delta_trial = Delta_trial
-    )
-    
-    subgroup_idx <-  which(dat_external$S==1) 
-    subgroup_pred <- ATESk_External$idx
+    subgroup_idx <- which(dat_external$S == 1)
     Sc_true <- which(dat_external$S==0) 
     Sc_pred <- setdiff(seq_len(nrow(dat_external)), subgroup_pred)
     
@@ -267,32 +261,33 @@ for (time in iter_start :iter_end){
     result$TP[new_time]<- TP; result$FP[new_time]<- FP; result$FN[new_time]<- FN; result$TN[new_time]<- TN;
     
     result$ATE_hatS[new_time] <- ifelse (length(subgroup_pred) == 0L, NA, mean(dat_external$ate_true[subgroup_pred]))
-    result$ATE[new_time] = mean(ATESk_External$ATE_s)
-    result$ATE_lcl[new_time] = quantile(ATESk_External$ATE_s, probs = 0.025, na.rm=TRUE) 
-    result$ATE_ucl[new_time] = quantile(ATESk_External$ATE_s, probs = 0.975, na.rm=TRUE) 
+    result$ATE[new_time] = mean(ATE_s_stage2)
+    result$ATE_lcl[new_time] = quantile(ATE_s_stage2, probs = 0.025, na.rm=TRUE)
+    result$ATE_ucl[new_time] = quantile(ATE_s_stage2, probs = 0.975, na.rm=TRUE)
     
-    result$MSE_est[new_time] <- mean((ATESk_External$ATE_s- result$ATE_hatS[new_time])^2)
+    result$MSE_est[new_time] <- mean((ATE_s_stage2- result$ATE_hatS[new_time])^2)
     result$MSE_sel[new_time] <- mean(result$ATE_hatS[new_time]- ATE_true)^2
-    result$MSE[new_time] <-  mean((ATESk_External$ATE_s- ATE_true)^2) # ()^2/M
+    result$MSE[new_time] <-  mean((ATE_s_stage2- ATE_true)^2) # ()^2/M
     
     # If no true sensitive subgroup exist; then set as NA
     result$AUC[new_time] <- result$AUC_stage2[new_time] <-  ifelse(length(unique(dat_external$S)) == 2L,
                                   as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
                                   NA_real_)
     
-    rm(External_stage2,PTE_External,External_post,phi_External_benefit,score_External_benefit_in_A,ATESk_External )
+    rm(External_post, score_External_benefit_in_A)
   }
+  rm(External_stage2, PTE_External, phi_External_benefit)
   
   if (futil_stage2){
-    result$status[new_time] = ATESk_stage2$Futil_status
+    result$status[new_time] <- if (size_futil_stage2) "Ful_sens" else "Ful_treat"
     result$power[new_time] <- 0
     result$N_end[new_time] <- nrow( dat_stage2 )
-    ATE_list[[new_time]] <- ATESk_stage2$ATE_s
+    ATE_list[[new_time]] <- ATE_s_stage2
     PTE_list[[new_time]] <- colMeans(PTE_stage2)
     #ATE/RMSE futility trial set as NA
     result$ATE[new_time] <-result$ATE_hatS[new_time] <- result$ATE_lcl[new_time] <- result$ATE_ucl[new_time] <-NA
     result$MSE_est[new_time] <-result$MSE_sel[new_time] <- result$MSE[new_time] <- NA
-    rm( Fit_stage2, PTE_stage2, phi_stage2, ATESk_stage2, test_stage2 )
+    rm( Fit_stage2, PTE_stage2, ATE_s_stage2, test_stage2 )
     cat("Trial stops at ", time,"th iteration due to fultility in ",interim + 1 ," interim \n")
     result$runtime_min[new_time] <- (proc.time()[["elapsed"]] - sim_start_time)/60
     next
@@ -300,9 +295,9 @@ for (time in iter_start :iter_end){
     result$status[new_time] = "efficacy"
     result$power[new_time] <- 1
     result$N_end[new_time] <- nrow( dat_stage2 )
-    ATE_list[[new_time]] <- ATESk_stage2$ATE_s
+    ATE_list[[new_time]] <- ATE_s_stage2
     PTE_list[[new_time]] <- colMeans(PTE_stage2)
-    rm( Fit_stage2, PTE_stage2, phi_stage2, ATESk_stage2, test_stage2 )
+    rm( Fit_stage2, PTE_stage2, ATE_s_stage2, test_stage2 )
     result$runtime_min[new_time] <- (proc.time()[["elapsed"]] - sim_start_time)/60
     cat("Trial stops at ", time,"th iteration due to efficacy in ",interim + 1 ," interim \n")
     next
@@ -310,7 +305,7 @@ for (time in iter_start :iter_end){
   
   
   # Release objects from the stage II ; enrich I analysis
-  rm( Fit_stage2, PTE_stage2, phi_stage2, ATESk_stage2, test_stage2 )
+  rm( Fit_stage2, PTE_stage2, ATE_s_stage2, test_stage2 )
   gc()
   
   interim <- interim + 1 
@@ -350,25 +345,10 @@ for (time in iter_start :iter_end){
   # =========================
   train_stage3 <- rbind(train_stage2, enroll2)
   train_stage3 <- as.data.frame(train_stage3)
-  # Pool 2 enrollment also used A intersect the Stage II benefit subgroup.
-  in_A_stage3 <- c(in_A_stage2, rep(TRUE, nrow(enroll2)))
-  stopifnot(length(in_A_stage3) == nrow(train_stage3))
   test_stage3 <- make_test(as.data.frame(train_stage3))
   Fit_stage3 <-  quiet(compute_BART_Joint(train_stage3 , test_stage3 ,train_stage3 , seed = time))
   model_stage3 <- Fit_stage3$model
   PTE_stage3 <- Fit_stage3$PTE_mcmc
-  phi_stage3 <- compute_phi_benefit(PTE_stage3, Delta_ind = 0) 
-  ATESk_stage3 <- compute_ATESk_benefit_in_A(
-    PTE_stage3,
-    in_A = in_A_stage3,
-    eta = eta,
-    n_min = nrow(train_stage3) * 0.1,
-    Delta_ind = Delta_ind,
-    Delta_trial = Delta_trial
-  )
-  
-  post_eff_stage3 <- posterior_prob_eff(ATESk_stage3$ATE_s, Delta_trial)
-  eff_stage3 <- isTRUE(  !is.na(post_eff_stage3 ) && post_eff_stage3  > gamma_eff[interim + 1] &&  ATESk_stage3$nS >= nrow(train_stage3) * 0.1)
   dat_stage3 <- train_stage3
   
   
@@ -377,17 +357,20 @@ for (time in iter_start :iter_end){
   External_post <- External_stage3$Train_post
   phi_External_benefit <- compute_phi_benefit(PTE_External, Delta_ind)
   score_External_benefit_in_A <-phi_External_benefit
-  ATESk_External <- compute_ATESk_benefit_in_A(
-    PTE_External,
-    in_A = in_A_external,
-    eta = eta,
-    n_min = 1,
-    Delta_ind = Delta_ind,
-    Delta_trial = Delta_trial
-  )
-  
-  subgroup_idx <-  which(dat_external$S==1) 
-  subgroup_pred <- ATESk_External$idx
+  in_S3_external <- benefit_membership_in_A(phi_External_benefit, in_A_external, eta)
+  subgroup_pred <- which(in_S3_external)
+  rho_hat_stage3 <- mean(in_S3_external)
+  result$rho_hat_stage3[new_time] <- rho_hat_stage3
+  size_futil_stage3 <- rho_hat_stage3 < rho_min_sensitive
+  ATE_s_stage3 <- rep(NA_real_, nrow(PTE_External))
+  eff_stage3 <- FALSE
+  if (!size_futil_stage3) {
+    ATE_s_stage3 <- subgroup_ate_draws(PTE_External, subgroup_pred)
+    post_eff_stage3 <- posterior_prob_eff(ATE_s_stage3, Delta_trial)
+    eff_stage3 <- post_eff_stage3 > gamma_eff[interim + 1]
+  }
+
+  subgroup_idx <- which(dat_external$S == 1)
   Sc_true <- which(dat_external$S==0) 
   Sc_pred <- setdiff(seq_len(nrow(dat_external)), subgroup_pred)
   
@@ -418,13 +401,13 @@ for (time in iter_start :iter_end){
   result$TP[new_time]<- TP; result$FP[new_time]<- FP; result$FN[new_time]<- FN; result$TN[new_time]<- TN;
   
   result$ATE_hatS[new_time] <- ifelse (length(subgroup_pred) == 0L, NA, mean(dat_external$ate_true[subgroup_pred]))
-  result$ATE[new_time] = mean(ATESk_External$ATE_s)
-  result$ATE_lcl[new_time] = quantile(ATESk_External$ATE_s, probs = 0.025, na.rm=TRUE) 
-  result$ATE_ucl[new_time] = quantile(ATESk_External$ATE_s, probs = 0.975, na.rm=TRUE) 
+  result$ATE[new_time] = mean(ATE_s_stage3)
+  result$ATE_lcl[new_time] = quantile(ATE_s_stage3, probs = 0.025, na.rm=TRUE)
+  result$ATE_ucl[new_time] = quantile(ATE_s_stage3, probs = 0.975, na.rm=TRUE)
   
-  result$MSE_est[new_time] <- mean((ATESk_External$ATE_s- result$ATE_hatS[new_time])^2)
+  result$MSE_est[new_time] <- mean((ATE_s_stage3- result$ATE_hatS[new_time])^2)
   result$MSE_sel[new_time] <- mean(result$ATE_hatS[new_time]- ATE_true)^2
-  result$MSE[new_time] <-  mean((ATESk_External$ATE_s- ATE_true)^2) # ()^2/M
+  result$MSE[new_time] <-  mean((ATE_s_stage3- ATE_true)^2) # ()^2/M
   
   result$S2_true_prop_enrolled[new_time] <- mean(enroll2$S)
   # If no true sensitive subgroup exist; then set as NA
@@ -432,7 +415,6 @@ for (time in iter_start :iter_end){
                                 as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
                                 NA_real_)
   
-  size_futil_stage3 <- ATESk_stage3$nS < nrow(train_stage3) * 0.1
   
   result$N_end[new_time] <- nrow(dat_stage3)
   
@@ -454,11 +436,11 @@ for (time in iter_start :iter_end){
   
   result$runtime_min[new_time] <- (proc.time()[["elapsed"]] - sim_start_time)/60
   
-  ATE_list[[new_time]] <- ATESk_stage3$ATE_s
+  ATE_list[[new_time]] <- ATE_s_stage3
   PTE_list[[new_time]] <- colMeans(PTE_stage3)
   
-  rm( Fit_stage3, PTE_stage3, phi_stage3, ATESk_stage3, test_stage3 )
-  rm(External_stage3,PTE_External,External_post,phi_External_benefit,score_External_benefit_in_A,ATESk_External )
+  rm( Fit_stage3, PTE_stage3, ATE_s_stage3, test_stage3 )
+  rm(External_stage3,PTE_External,External_post,phi_External_benefit,score_External_benefit_in_A )
   gc()
   
   dir.create(data_outdir, recursive = TRUE, showWarnings = FALSE)

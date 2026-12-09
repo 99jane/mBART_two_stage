@@ -70,6 +70,12 @@ pte_tauD_draws <- function(fit, X_test, test_Trt) {
   list(PTE = pD0 - pD1, pD_real = pD_real)
 }
 
+# One subgroup ATE per posterior draw. An empty subgroup has no defined ATE.
+subgroup_ate_draws <- function(PTE_mcmc, idx) {
+  if (length(idx) == 0L) return(rep(NA_real_, nrow(PTE_mcmc)))
+  rowMeans(PTE_mcmc[, idx, drop = FALSE], na.rm = TRUE)
+}
+
 posterior_prob_eff <- function(ATE_s_samples, Delta_trial = 0) {
   mean(ATE_s_samples > Delta_trial, na.rm = TRUE)
 }
