@@ -159,9 +159,9 @@ compute_BART_Joint <- function(train, test, test_origin, seed = time) {
                  x.test  = as.matrix(test[,  c(vars,"Trt")]),
                  printevery = 1000000,   # Set to a very large number instead of 0
                  ntree = 200L,numcut = 100L,
-                 ndpost = 4000L,    nskip = 1000L,
+                 ndpost = 10000L,   nskip = 2000L,
                  k=2, power=2, base=0.95, sparse=FALSE, augment=FALSE, 
-                 keepevery = 1
+                 keepevery = 1L, mc.cores = 1L
   )
   
   n_test <- nrow(test)/2
@@ -219,8 +219,8 @@ compute_BART_MONO<- function(train, test, test_origin, seed = time) {
     ntree = 200L,
     numcut = 100L,
     printevery = 1000000L,
-    ndpost = 4000L,   # ↑ increase posterior samples
-    nskip = 1000L,
+    ndpost = 10000L,
+    nskip = 2000L,
     keepevery = 1L,
     sparse = FALSE,augment = FALSE,
     binaryOffset = binaryOffset # 0.9 in real HIV example
@@ -229,7 +229,7 @@ compute_BART_MONO<- function(train, test, test_origin, seed = time) {
   prob.test <- 1 - pnorm( post_mono$yhat.test)  # Pr(D=0 | x) M*2N
   n_test <- nrow(test)/2
   
-  # Posterior draws of PTE for each patient (1000 × N)
+  # Posterior draws of PTE for each patient (retained draws × N)
   p0_mono <-  prob.test[, 1:n_test]
   p1_mono <-  prob.test[, (n_test+1):(2*n_test)]
   PTE_mcmc_mono <- p1_mono - p0_mono # M*N
@@ -254,8 +254,9 @@ compute_BART_MONO<- function(train, test, test_origin, seed = time) {
   ))
 }
 
+# Stan counts warm-up in iter. Each chain retains 10,000 draws after 2,000 warm-up iterations.
 fit_bhm_once <- function(stan_file, train_df, Xnames,
-                         chains=3, iter=5000, warmup=2000, seed=time) {
+                         chains=3, iter=12000, warmup=2000, seed=time) {
   set.seed(seed)
   sc <- scale_train(train_df, Xnames)
   stan_data <- list(
@@ -268,7 +269,7 @@ fit_bhm_once <- function(stan_file, train_df, Xnames,
   )
   fit <- rstan::stan(
     file = stan_file, data = stan_data,
-    chains = chains, iter = iter, warmup = warmup, seed = seed,
+    chains = chains, iter = iter, warmup = warmup, thin = 1L, seed = seed,
     control = list(adapt_delta = 0.99, max_treedepth = 10)
   )
   list(fit = fit, scaler = sc)

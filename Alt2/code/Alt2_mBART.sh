@@ -1,9 +1,9 @@
 #!/bin/bash
-#SBATCH --job-name=Alt2_mBART_500
+#SBATCH --job-name=Alt2_mBART_1000
 #SBATCH --time=08:00:00
 #SBATCH --cpus-per-task=1
 #SBATCH --mem=25G
-#SBATCH --array=1-350%350
+#SBATCH --array=1-700%350
 #SBATCH --output=/scratch/jiayin99/mBART_two_stage/Alt2/log/slurm_%A_%a.out
 #SBATCH --error=/scratch/jiayin99/mBART_two_stage/Alt2/log/slurm_%A_%a.err
 #SBATCH --mail-user=jiayin.chen2@mail.mcgill.ca
@@ -18,7 +18,7 @@ Pool1=3000
 Pool2=3000
 
 # Number of simulations for each eta
-B=500
+B=1000
 
 # Number of simulations performed by each array task
 RPT=10

@@ -15,36 +15,35 @@ GP_threshold <- 0.7
 result_sense <- list()
 
 for (eta in c(60,65,70, 75, 80, 85, 90)) {
-  pattern_mtree <- sprintf("Null2_mBART_eta%d_eff5_train3000.*\\.rds$", eta)
+  pattern_mtree <- sprintf("^Null2_mBART_eta%d_eff5_train3000_test3000_s[0-9]+_e[0-9]+\\.rds$", eta)
   
   files_mtree <- list.files(pattern = pattern_mtree, full.names = TRUE)
+  if (!length(files_mtree)) stop("No matching results: ", pattern_mtree)
   list_of_mtree_lists <- lapply(files_mtree, readRDS)
   merged_mtree_list <- do.call(base::c, list_of_mtree_lists)
   result_mtree <- do.call(rbind, merged_mtree_list)
-  
+  stopifnot(!anyDuplicated(na.omit(result_mtree$id)))
+
   result_mtree <- result_mtree %>% 
-    mutate(Accuracy = ifelse(Accuracy==0, NA, Accuracy),
-           Precision = ifelse(Precision==0, NA, Precision),
-           Sensitivity= ifelse(Sensitivity==0, NA, Sensitivity),
-           ATE= ifelse(ATE==0, NA,  ATE), ATE_lcl= ifelse(ATE_lcl==0, NA,  ATE_lcl), ATE_ucl= ifelse(ATE_ucl==0, NA,  ATE_ucl),
-           Bias_ATE_overall = ifelse(ATE==0, NA,  ATE - ATE_true),
-           Bias_ATE_est = ifelse(ATE==0, NA,  ATE - ATE_hatS),
-           Bias_ATE_sel = ifelse(ATE==0, NA,  ATE_hatS - ATE_true),
-           AUC= ifelse(AUC==0, NA,  AUC),
+    mutate(Bias_ATE_overall = ATE - ATE_true,
+           Bias_ATE_est = ATE - ATE_hatS,
+           Bias_ATE_sel = ATE_hatS - ATE_true,
            Coverage = (0 >= Bias_lcl) & (0 <= Bias_ucl),
-           Coverage_ATE = ifelse(ATE==0, NA,(ATE_true >= ATE_lcl) & (ATE_true <= ATE_ucl)),
-           Fult = ifelse(status == "futility", 1,0) ,
+           Coverage_ATE = (ATE_true >= ATE_lcl) & (ATE_true <= ATE_ucl),
+           Fult = ifelse(status != "efficacy", 1,0) ,
            GP =  ifelse(power==1 & Sensitivity > GP_threshold  &Precision >  GP_threshold,  1,0) ,
            GP1 =  ifelse(power==1 & Accuracy > GP_threshold  ,  1,0) ,
            GP2 =  ifelse(power==1 & Precision >  GP_threshold, 1,0) ,
            GP3 =  ifelse(power==1 & Sensitivity >  GP_threshold, 1,0),
            GP_F1 =  ifelse(power==1 & 
-                             (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0),
-           RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel)
+                             (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0)
     )  %>% filter(!is.na(id)) 
   
-  summary_mtree_row <- colMeans(result_mtree%>%dplyr::select(-status)  ,na.rm = TRUE) %>% 
-    as.data.frame() %>%   t() %>% as.data.frame()
+  summary_mtree_row <- colMeans(result_mtree %>% dplyr::select(-status), na.rm = TRUE) %>%
+    t() %>% as.data.frame() %>%
+    mutate(eta = .env$eta / 100, RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel),
+           n_completed = nrow(result_mtree), n_stage2 = sum(!is.na(result_mtree$rho_hat_stage2)),
+           n_stage3 = sum(!is.na(result_mtree$rho_hat_stage3)), n_ATE = sum(!is.na(result_mtree$ATE)))
   result_sense[[length(result_sense) + 1]] <- summary_mtree_row
 }
 
@@ -58,36 +57,35 @@ final_result_mBART
 result_sense_BART <- list()
 #for (eta in c(70,75, 80, 85)) {
 for (eta in c(60,65,70, 75, 80, 85, 90)) {
-  pattern_tree <- sprintf("Null2_Tree_eta%d_eff5_train3000.*\\.rds$", eta)
+  pattern_tree <- sprintf("^Null2_Tree_eta%d_eff5_train3000_test3000_s[0-9]+_e[0-9]+\\.rds$", eta)
   
   files_tree <- list.files(pattern = pattern_tree, full.names = TRUE)
+  if (!length(files_tree)) stop("No matching results: ", pattern_tree)
   list_of_tree_lists <- lapply(files_tree, readRDS)
   merged_tree_list <- do.call(base::c, list_of_tree_lists)
   result_tree <- do.call(rbind, merged_tree_list)
+  stopifnot(!anyDuplicated(na.omit(result_tree$id)))
   
   result_tree <- result_tree %>% 
-    mutate(Accuracy = ifelse(Accuracy==0, NA, Accuracy),
-           Precision = ifelse(Precision==0, NA, Precision),
-           Sensitivity= ifelse(Sensitivity==0, NA, Sensitivity),
-           ATE= ifelse(ATE==0, NA,  ATE), ATE_lcl= ifelse(ATE_lcl==0, NA,  ATE_lcl), ATE_ucl= ifelse(ATE_ucl==0, NA,  ATE_ucl),
-           Bias_ATE_overall = ifelse(ATE==0, NA,  ATE - ATE_true),
-           Bias_ATE_est = ifelse(ATE==0, NA,  ATE - ATE_hatS),
-           Bias_ATE_sel = ifelse(ATE==0, NA,  ATE_hatS - ATE_true),
-           AUC= ifelse(AUC==0, NA,  AUC),
+    mutate(Bias_ATE_overall = ATE - ATE_true,
+           Bias_ATE_est = ATE - ATE_hatS,
+           Bias_ATE_sel = ATE_hatS - ATE_true,
            Coverage = (0 >= Bias_lcl) & (0 <= Bias_ucl),
-           Coverage_ATE = ifelse(ATE==0, NA,(ATE_true >= ATE_lcl) & (ATE_true <= ATE_ucl)),
-           Fult = ifelse(status == "futility", 1,0) ,
+           Coverage_ATE = (ATE_true >= ATE_lcl) & (ATE_true <= ATE_ucl),
+           Fult = ifelse(status != "efficacy", 1,0) ,
            GP =  ifelse(power==1 & Sensitivity > GP_threshold  &Precision >  GP_threshold,  1,0) ,
            GP1 =  ifelse(power==1 & Accuracy > GP_threshold  ,  1,0) ,
            GP2 =  ifelse(power==1 & Precision >  GP_threshold, 1,0) ,
            GP3 =  ifelse(power==1 & Sensitivity >  GP_threshold, 1,0),
            GP_F1 =  ifelse(power==1 & 
-                             (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0),
-           RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel)
+                             (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0)
     )  %>% filter(!is.na(id)) 
   
-  summary_tree_row <- colMeans(result_tree%>%dplyr::select(-status)  ,na.rm = TRUE) %>% 
-    as.data.frame() %>%   t() %>% as.data.frame() 
+  summary_tree_row <- colMeans(result_tree %>% dplyr::select(-status), na.rm = TRUE) %>%
+    t() %>% as.data.frame() %>%
+    mutate(eta = .env$eta / 100, RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel),
+           n_completed = nrow(result_tree), n_stage2 = sum(!is.na(result_tree$rho_hat_stage2)),
+           n_stage3 = sum(!is.na(result_tree$rho_hat_stage3)), n_ATE = sum(!is.na(result_tree$ATE)))
   
   result_tree %>%
     count(N_end, status) %>%
@@ -109,37 +107,36 @@ final_combined %>% filter(eta == 0.8)
 ########## BHM result summary
 result_sense_bhm <- list()
 for (eta in c(60,65,70, 75, 80, 85, 90)) {
-  pattern_bhm <- sprintf("Null2_BHM_eta%d_eff1_train3000.*\\.rds$", eta)
+  pattern_bhm <- sprintf("^Null2_BHM_eta%d_eff5_train3000_test3000_s[0-9]+_e[0-9]+\\.rds$", eta)
   
   files_bhm <- list.files(pattern = pattern_bhm, full.names = TRUE)
+  if (!length(files_bhm)) stop("No matching results: ", pattern_bhm)
   list_of_bhm_lists <- lapply(files_bhm, readRDS)
   merged_bhm_list <- do.call(base::c, list_of_bhm_lists)
   result_bhm <- do.call(rbind, merged_bhm_list)
+  stopifnot(!anyDuplicated(na.omit(result_bhm$id)))
   
   library(dplyr)
   result_bhm  <- result_bhm  %>% 
-    mutate(Accuracy = ifelse(Accuracy==0, NA, Accuracy),
-           Precision = ifelse(Precision==0, NA, Precision),
-           Sensitivity= ifelse(Sensitivity==0, NA, Sensitivity),
-           ATE= ifelse(ATE==0, NA,  ATE), ATE_lcl= ifelse(ATE_lcl==0, NA,  ATE_lcl), ATE_ucl= ifelse(ATE_ucl==0, NA,  ATE_ucl),
-           Bias_ATE_overall = ifelse(ATE==0, NA,  ATE - ATE_true),
-           Bias_ATE_est = ifelse(ATE==0, NA,  ATE - ATE_hatS),
-           Bias_ATE_sel = ifelse(ATE==0, NA,  ATE_hatS - ATE_true),
-           AUC= ifelse(AUC==0, NA,  AUC),
+    mutate(Bias_ATE_overall = ATE - ATE_true,
+           Bias_ATE_est = ATE - ATE_hatS,
+           Bias_ATE_sel = ATE_hatS - ATE_true,
            Coverage = (0 >= Bias_lcl) & (0 <= Bias_ucl),
-           Coverage_ATE = ifelse(ATE==0, NA,(ATE_true >= ATE_lcl) & (ATE_true <= ATE_ucl)),
-           Fult = ifelse(status == "futility", 1,0) ,
+           Coverage_ATE = (ATE_true >= ATE_lcl) & (ATE_true <= ATE_ucl),
+           Fult = ifelse(status != "efficacy", 1,0) ,
            GP =  ifelse(power==1 & Sensitivity > GP_threshold  &Precision >  GP_threshold,  1,0) ,
            GP1 =  ifelse(power==1 & Accuracy > GP_threshold  ,  1,0) ,
            GP2 =  ifelse(power==1 & Precision >  GP_threshold, 1,0) ,
            GP3 =  ifelse(power==1 & Sensitivity >  GP_threshold, 1,0),
            GP_F1 =  ifelse(power==1 & 
-                             (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0),
-           RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel)
+                             (2 * Precision * Sensitivity /(Precision + Sensitivity)) >  GP_threshold, 1,0)
     )  %>% filter(!is.na(id)) 
   
-  summary_bhm_row <- colMeans(result_bhm%>%dplyr::select(-status)  ,na.rm = TRUE) %>% 
-    as.data.frame() %>%   t() %>% as.data.frame() 
+  summary_bhm_row <- colMeans(result_bhm %>% dplyr::select(-status), na.rm = TRUE) %>%
+    t() %>% as.data.frame() %>%
+    mutate(eta = .env$eta / 100, RMSE = sqrt(MSE), RMSE_est = sqrt(MSE_est), RMSE_sel = sqrt(MSE_sel),
+           n_completed = nrow(result_bhm), n_stage2 = sum(!is.na(result_bhm$rho_hat_stage2)),
+           n_stage3 = sum(!is.na(result_bhm$rho_hat_stage3)), n_ATE = sum(!is.na(result_bhm$ATE)))
   
   result_sense_bhm[[length(result_sense_bhm) + 1]] <- summary_bhm_row
 }
@@ -147,7 +144,8 @@ final_result_bhm <- do.call(rbind, result_sense_bhm) %>% mutate(Model="BHM")
 final_result_bhm
 
 col_need <- c("P_true", "Bias","ATE_true","Bias_lcl", "Bias_ucl","SD","Accuracy", "Precision", "Sensitivity","ATE","Bias_ATE_overall",
-              "Bias_ATE_est", "Bias_ATE_sel", "power", "eta","AUC","N_end","Coverage","Coverage_ATE","Fult", "GP","GP1", "GP2","GP3","GP_F1", "RMSE","RMSE_est","RMSE_sel","runtime_min", "Model")
+              "Bias_ATE_est", "Bias_ATE_sel", "power", "eta","AUC","N_end","Coverage","Coverage_ATE","Fult", "GP","GP1", "GP2","GP3","GP_F1", "RMSE","RMSE_est","RMSE_sel","runtime_min", "rho_hat_eligible","rho_hat_stage2","rho_hat_stage3",
+              "n_completed", "n_stage2", "n_stage3", "n_ATE", "Model")
 final_combined <- rbind(final_result_BART[,col_need],
                         final_result_mBART[,col_need],
                         final_result_bhm[,col_need])

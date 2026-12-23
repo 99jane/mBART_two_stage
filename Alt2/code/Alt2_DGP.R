@@ -1,9 +1,8 @@
 simulate_DGP2_Alt_single  <- function(n, seed = NULL,
-                                       sigmaU = 0.5, rho    = 0.6,
+                                       sigmaU = 0, rho = 0.6,
                                        target_prevD = 0.4, target_RD_sens = 0.15,
                                        target_prevY  =  0.5 , target_RD_sensY = 0.1 ,
-                                       Delta_ind = 0
-                                       
+                                       Delta_ind = 0, use_supplement = FALSE
 ) {
   if (!is.null(seed)) set.seed(seed)
   
@@ -19,94 +18,96 @@ simulate_DGP2_Alt_single  <- function(n, seed = NULL,
   mD  <- c( 0.35, -0.40, 0.05, 0.20, -0.21)
   mY  <- c( 0.40, -0.38, 0.03, 0.19, -0.22)
   
-  # shared residual
-  U <- if (sigmaU > 0) rnorm(n, 0, sigmaU) else rep(0, n)
-  
-  # ---- define the *single* interaction feature g (0/1) ----
-  g <- as.integer(X3 == 1)        # ~60% sensitive
-  
-  # helper: safe uniroot with widening interval if needed
-  safe_uniroot <- function(fn, lower, upper, widen = 2, max_widen = 6) {
-    fL <- fn(lower); fU <- fn(upper)
-    k <- 0
-    while (sign(fL) == sign(fU) && k < max_widen) {
-      lower <- lower - widen
-      upper <- upper + widen
+  g <- as.integer(X3 == 1)
+  baseline_D <- drop(X %*% mD)
+  baseline_Y <- drop(X %*% mY)
+
+  if (use_supplement) {
+    # Appendix B, Scenario 2. D and Y in code correspond to Y and Z in the paper.
+    tauD <- -0.21
+    tauY <- -0.12
+    delta_hat <- 0.70
+    deltaY_hat <- 0.43
+  } else {
+    # Optional legacy calibration with a shared effect for explicit nonzero sigmaU.
+    if (sigmaU > 0) {
+      shared_effect <- rnorm(n, 0, sigmaU)
+      baseline_D <- baseline_D + shared_effect
+      baseline_Y <- baseline_Y + rho * shared_effect
+    }
+    # Preserve target-based calibration for direct calls to the original helper.
+    safe_uniroot <- function(fn, lower, upper, widen = 2, max_widen = 6) {
       fL <- fn(lower); fU <- fn(upper)
-      k <- k + 1
+      k <- 0
+      while (sign(fL) == sign(fU) && k < max_widen) {
+        lower <- lower - widen
+        upper <- upper + widen
+        fL <- fn(lower); fU <- fn(upper)
+        k <- k + 1
+      }
+      if (sign(fL) == sign(fU)) stop("Failed to bracket root; try different intervals.")
+      uniroot(fn, interval = c(lower, upper))$root
     }
-    if (sign(fL) == sign(fU)) stop("Failed to bracket root; try different intervals.")
-    uniroot(fn, interval = c(lower, upper))$root
-  }
-  
-  # for a given delta, calibrate tauD to hit target prevalence
-  tauD_given_delta <- function(delta) {
-    f_tau <- function(tau) {
-      etaD <- tau + drop(X %*% mD) - Trt * (delta * g) + U
-      mean(plogis(etaD)) - target_prevD
+
+    # for a given delta, calibrate tauD to hit target prevalence
+    tauD_given_delta <- function(delta) {
+      f_tau <- function(tau) {
+        etaD <- tau + baseline_D - Trt * (delta * g)
+        mean(plogis(etaD)) - target_prevD
+      }
+      safe_uniroot(f_tau, lower = -12, upper = 6)
     }
-    safe_uniroot(f_tau, lower = -12, upper = 6)
-  }
-  
-  # objective for delta: mean RD among sensitive equals target_RD_sens
-  f_delta <- function(delta) {
-    tauD <- tauD_given_delta(delta)         # using the SAME etaD form inside tau-calibration
-    base <- tauD + drop(X %*% mD) + U       # Trt=0 linear predictor
-    
-    # sensitive-group risk REDUCTION (positive)
-    red_s <- mean(plogis(base[g==1]) - plogis(base[g==1] - delta))
-    
-    red_s - target_RD_sens  # target_reduction = 0.15
-  }
-  
-  # solve for delta (treatment effect on logit scale for sensitive)
-  delta_hat <- safe_uniroot(f_delta, lower = 0, upper = 10)
-  
-  # final tauD with that delta
-  tauD <- tauD_given_delta(delta_hat)
-  
-  # generate HIV outcome D
-  etaD <- tauD + drop(X %*% mD) - Trt * (delta_hat * g) + U
-  pD   <- plogis(etaD)
-  D    <- rbinom(n, 1, pD)
-  
-  # risk difference definition (potential outcomes, by construction)
-  base <- tauD + drop(X %*% mD) + U
-  pD1  <- plogis(base - delta_hat * g)
-  pD0  <- plogis(base)
-  RD   <- abs(pD1 - pD0)  # =0 if g=0
-  
-  # ---- secondary outcome Y (unchanged treatment effect structure here) ----
-  # If you ALSO want "only one interaction" for Y, tell me and we can mirror the same delta*g form.
-  
-  tauY_given_delta <- function(deltaY) {
-    f_tau <- function(tau) {
-      etaY <- tau + drop(X %*% mY) + Trt * (deltaY * g) + rho * U
-      mean(plogis(etaY)) - target_prevY
+
+    # objective for delta: mean RD among sensitive equals target_RD_sens
+    f_delta <- function(delta) {
+      tauD <- tauD_given_delta(delta)         # using the SAME etaD form inside tau-calibration
+      base <- tauD + baseline_D       # Trt=0 linear predictor
+
+      # sensitive-group risk REDUCTION (positive)
+      red_s <- mean(plogis(base[g==1]) - plogis(base[g==1] - delta))
+
+      red_s - target_RD_sens  # target_reduction = 0.15
     }
-    safe_uniroot(f_tau, lower = -12, upper = 6)
+
+    # solve for delta (treatment effect on logit scale for sensitive)
+    delta_hat <- safe_uniroot(f_delta, lower = 0, upper = 10)
+
+    # final tauD with that delta
+    tauD <- tauD_given_delta(delta_hat)
+
+    tauY_given_delta <- function(deltaY) {
+      f_tau <- function(tau) {
+        etaY <- tau + baseline_Y + Trt * (deltaY * g)
+        mean(plogis(etaY)) - target_prevY
+      }
+      safe_uniroot(f_tau, lower = -12, upper = 6)
+    }
+
+    # solve deltaY so mean RD among sensitive equals target_RD_sensY
+    f_deltaY <- function(deltaY) {
+      tauY <- tauY_given_delta(deltaY)
+      baseY <- tauY + baseline_Y   # Trt=0
+      RD_sY <- mean(plogis(baseY[g == 1] + deltaY) - plogis(baseY[g == 1]))
+      RD_sY - target_RD_sensY
+    }
+
+    deltaY_hat <- safe_uniroot(f_deltaY, lower = 0, upper = 10)
+    tauY <- tauY_given_delta(deltaY_hat)
   }
-  
-  # solve deltaY so mean RD among sensitive equals target_RD_sensY
-  f_deltaY <- function(deltaY) {
-    tauY <- tauY_given_delta(deltaY)
-    baseY <- tauY + drop(X %*% mY) + rho * U   # Trt=0
-    RD_sY <- mean(plogis(baseY[g == 1] + deltaY) - plogis(baseY[g == 1]))
-    RD_sY - target_RD_sensY
-  }
-  
-  deltaY_hat <- safe_uniroot(f_deltaY, lower = 0, upper = 10)
-  tauY <- tauY_given_delta(deltaY_hat)
-  
-  etaY <- tauY + drop(X %*% mY) + Trt * (deltaY_hat * g) + rho * U
-  pY   <- plogis(etaY)
-  Y    <- rbinom(n, 1, pY)
-  
-  # "sensitive" bookkeeping to match your convention
-  S_true  <- as.integer(g == 1)          # 1 = sensitive
+
+  base <- tauD + baseline_D
+  pD0 <- plogis(base)
+  pD1 <- plogis(base - delta_hat * g)
+  RD <- pD0 - pD1
+  pD <- ifelse(Trt == 1, pD1, pD0)
+  pY <- plogis(tauY + baseline_Y + Trt * deltaY_hat * g)
+  D <- rbinom(n, 1, pD)
+  Y <- rbinom(n, 1, pY)
+
+  S_true <- as.integer(RD > Delta_ind)
   H_true <- as.integer(RD < -Delta_ind)
   pair_id <- ifelse(g == 1, 2, 1)
-  
+
   data.frame(
     ID,
     X1, X2, X3, X4, X5, Trt, D, Y,
@@ -124,14 +125,7 @@ simulate_DGP2_Alt_single  <- function(n, seed = NULL,
 }
 
 simulate_current <- function(n, seed) {
-  simulate_DGP2_Alt_single(
-    n = n,
-    seed = seed,
-    sigmaU = 0.5, rho  = 0.7,
-    target_prevD = 0.4, target_RD_sens = 0.15,
-    target_prevY  =  0.5 , target_RD_sensY = 0.1 ,
-    Delta_ind = 0
-  )
+  simulate_DGP2_Alt_single(n = n, seed = seed, use_supplement = TRUE)
 }
 
 # check

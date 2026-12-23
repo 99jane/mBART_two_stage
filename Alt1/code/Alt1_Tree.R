@@ -134,7 +134,7 @@ for (time in iter_start :iter_end){
     result$H_precision[new_time] = ifelse(length(harm_subgroup_pred) == 0, NA, H_TP/length(harm_subgroup_pred)  )
     result$H_sensitivity[new_time] = ifelse(length(harm_subgroup_idx)  == 0, NA, H_TP/length(harm_subgroup_idx)  )
     result$H_specificity[new_time] = ifelse(length(harm_c_true)   == 0, NA,
-                                           H_TN / length(harm_c_true))
+                                            H_TN / length(harm_c_true))
     
     result$H_ATE_hatS[new_time] <- ifelse(length(harm_subgroup_pred) == 0L, NA, mean(dat_external$ate_true[harm_subgroup_pred]))
     result$H_ATE_true[new_time] <- ifelse(length(harm_subgroup_idx) == 0L, NA, mean(dat_external$ate_true[harm_subgroup_idx]))
@@ -376,7 +376,7 @@ for (time in iter_start :iter_end){
     post_eff_stage3 <- posterior_prob_eff(ATE_s_stage3, Delta_trial)
     eff_stage3 <- post_eff_stage3 > gamma_eff[interim + 1]
   }
-
+  
   subgroup_idx <- which(dat_external$S == 1)
   Sc_true <- which(dat_external$S==0) 
   Sc_pred <- setdiff(seq_len(nrow(dat_external)), subgroup_pred)

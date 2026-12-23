@@ -23,14 +23,17 @@ simulate_hiv_trial<- function(
     pY1_marg = 83 / 93,
     
     # Vaccine-arm T-cell response probability within the harmful subgroup.
-    # The probability outside H is calibrated to preserve pY1_marg.
+    # Strong harm fixes the outside-H response at 0.91 by default.
+    # Supplying pY1_marg explicitly requests marginal calibration instead.
     pY1_harm = 0.78,
     
     # Moderate dependence keeps Y informative for mBART while avoiding
     # near-empty joint outcome cells in the multinomial model.
     rho = 0.40,
-    null = FALSE
+    null = FALSE,
+    scenario = c("calibrated", "strong")
 ) {
+  scenario <- match.arg(scenario)
   if (!is.null(seed)) set.seed(seed)
   
   ID <- seq_len(n)
@@ -58,18 +61,20 @@ simulate_hiv_trial<- function(
   
   # -----------------------------
   # True two-leaf tree. Leaf 2 is the harmful subgroup
-  # H = {male participants who are HSV-2 seropositive}.
+  # H = {uncircumcised men who are Ad5 seropositive at baseline}.
   # -----------------------------
-  H_region <- as.integer(male == 1 & hsv2 == 1)
+  H_region <- as.integer(male == 1 & ad5_pos  == 1 & circumcised == 0)
+  
+  pi_harm <- p_male * p_ad5_pos * (1 - p_circ_given_male)
+  
   pi_harm_realized <- mean(H_region)
   
   pair_id <- ifelse(H_region == 1, 2L, 1L)
   L <- 2L
   
-  pi_harm <- p_male * p_hsv2
   
   if (pi_harm <= 0 || pi_harm >= 1) {
-    stop("Harmful subgroup prevalence is 0 or 1. Check p_male and p_hsv2.")
+    stop("Harmful subgroup prevalence is 0 or 1. Check p_male, p_ad5_pos, and p_circ_given_male.")
   }
   
   # -----------------------------
@@ -93,19 +98,26 @@ simulate_hiv_trial<- function(
     pY1 <- pY0
     H_true <- rep(0L, n)
   } else {
-    # Infection: no treatment effect outside H. The probability within H is
-    # calibrated so the population vaccine-arm risk is pD1_marg.
+    # Both scenarios impose zero HIV treatment effect outside H.
     pD1_nonharm <- pD0_marg
-    pD1_harm <- (
-      pD1_marg - (1 - pi_harm) * pD1_nonharm
-    ) / pi_harm
+    if (scenario == "strong") {
+      # Fix the absolute risk increase in H and derive the vaccine-arm marginal.
+      pD1_harm <- pD0_marg + 0.09
+      pD1_marg <- (1 - pi_harm) * pD1_nonharm + pi_harm * pD1_harm
+    } else {
+      # Match the trial-informed vaccine-arm marginal risk.
+      pD1_harm <- (pD1_marg - (1 - pi_harm) * pD1_nonharm) / pi_harm
+    }
     pD1 <- c(pD1_nonharm, pD1_harm)
     
-    # T-cell response: fix the response probability within H at 0.78 and
-    # calibrate the probability outside H to preserve pY1_marg.
-    pY1_nonharm <- (
-      pY1_marg - pi_harm * pY1_harm
-    ) / (1 - pi_harm)
+    if (scenario == "strong" && missing(pY1_marg)) {
+      # With 30.8% in H and 78% response in H, the marginal is 86.996%.
+      pY1_nonharm <- 0.91
+      pY1_marg <- (1 - pi_harm) * pY1_nonharm + pi_harm * pY1_harm
+    } else {
+      # Match the calibrated target or an explicitly supplied marginal.
+      pY1_nonharm <- (pY1_marg - pi_harm * pY1_harm) / (1 - pi_harm)
+    }
     pY1 <- c(pY1_nonharm, pY1_harm)
     H_true <- H_region
   }
@@ -161,7 +173,7 @@ simulate_hiv_trial<- function(
   attr(out, "design") <- list(
     pi_harm = pi_harm,
     pi_harm_realized = pi_harm_realized,
-    harmful_leaf = "male == 1 & hsv2 == 1",
+    harmful_leaf = "male == 1 & ad5_pos == 1 & circumcised == 0",
     pD0 = pD0,
     pD1 = pD1,
     pY0 = pY0,
@@ -171,7 +183,8 @@ simulate_hiv_trial<- function(
     pY0_marg = pY0_marg,
     pY1_marg = pY1_marg,
     ATE_H = pD0[2L] - pD1[2L],
-    ATE_Hc = pD0[1L] - pD1[1L]
+    ATE_Hc = pD0[1L] - pD1[1L],
+    scenario = if (isTRUE(null)) "null" else scenario
   )
   
   return(out)
@@ -179,7 +192,8 @@ simulate_hiv_trial<- function(
 
 
 
-simulate_current <- function(n, seed) {
+# Trial scripts default to strong harm. "calibrated" matches 34/400 and 83/93.
+simulate_current <- function(n, seed, scenario = "strong") {
   simulate_hiv_trial(
     n = n,
     seed = seed,
@@ -200,17 +214,15 @@ simulate_current <- function(n, seed) {
     pD0_marg = 28 / 401,
     pD1_marg = 34 / 400,
     
-    # Clade-B ELISpot response: placebo 4/93, vaccine 83/93
-    pY0_marg = 4/ 93,
-    pY1_marg = 83 / 93,
-    
-    # Harmful-subgroup T-cell response probability under vaccine.
+    # Omit pY1_marg to use the scenario-specific T-cell response settings.
+    pY0_marg = 4 / 93,
     pY1_harm = 0.78,
     
     # Moderate dependence keeps Y informative for mBART while avoiding
     # near-empty joint outcome cells in the multinomial model.
     rho = 0.40,
-    null = FALSE
+    null = FALSE,
+    scenario = scenario
   ) 
 }
 

@@ -12,16 +12,25 @@ setwd(sub_result_outdir)
 
 GP_threshold <- 0.7
 
+# Web Appendix F uses 500 global-null trials per method and candidate threshold.
+read_calibration <- function(method, threshold) {
+  prefix <- sprintf("Harm_null_%s_eta80_eff%d_train3000_test3000", method, threshold)
+  files <- list.files(pattern = paste0("^", prefix, "_s[0-9]+_e[0-9]+\\.rds$"),
+                      full.names = TRUE)
+  if (!length(files)) stop("No calibration batches for ", prefix)
+  d <- do.call(rbind, lapply(files, function(f) readRDS(f)[[1L]]))
+  if (nrow(d) != 500L || !setequal(d$id, seq_len(500L)) ||
+      anyNA(d$status) || anyNA(d$power)) {
+    stop("Expected 500 complete, distinct calibration trials for ", prefix)
+  }
+  d
+}
+
 result_sense <- list() 
 
 for (c in c(1,2,3,4)) {
-  pattern_mtree <- sprintf("Harm_null_mBART_eta80_eff%d_train3000.*\\.rds$", c)
-  
-  files_mtree <- list.files(pattern = pattern_mtree, full.names = TRUE)
-  list_of_mtree_lists <- lapply(files_mtree, readRDS)
-  merged_mtree_list <- do.call(base::c, list_of_mtree_lists)
-  result_mtree <- do.call(rbind, merged_mtree_list)
-  
+  result_mtree <- read_calibration("mBART", c)
+
   result_mtree <- result_mtree %>% 
     mutate(Accuracy = ifelse(Accuracy==0, NA, Accuracy),
            Precision = ifelse(Precision==0, NA, Precision),
@@ -63,14 +72,9 @@ final_result_mBART
 
 result_sense <- list()
 
-for (c in c(1,2,3,4)) {
-  pattern_tree <- sprintf("Harm_Tree_eta80_eff%d_train3000.*\\.rds$", c)
-  
-  files_tree <- list.files(pattern = pattern_tree, full.names = TRUE)
-  list_of_tree_lists <- lapply(files_tree, readRDS)
-  merged_tree_list <- do.call(base::c, list_of_tree_lists)
-  result_tree <- do.call(rbind, merged_tree_list)
-  
+for (c in c(1,2,3,4,5)) {
+  result_tree <- read_calibration("Tree", c)
+
   result_tree <- result_tree %>% 
     mutate(Accuracy = ifelse(Accuracy==0, NA, Accuracy),
            Precision = ifelse(Precision==0, NA, Precision),
@@ -104,7 +108,7 @@ for (c in c(1,2,3,4)) {
   result_sense[[length(result_sense) + 1]] <- summary_tree_row
 }
 
-final_result_Tree <- do.call(rbind, result_sense)%>% mutate(Model="mBART")
+final_result_Tree <- do.call(rbind, result_sense)%>% mutate(Model="BART")
 final_result_Tree
 
 
@@ -114,13 +118,8 @@ final_result_Tree
 result_sense <- list()
 
 for (c in c(1,2,3,4)) {
-  pattern_BHM <- sprintf("Harm_null_BHM_eta80_eff%d_train3000.*\\.rds$", c)
-  
-  files_BHM <- list.files(pattern = pattern_BHM, full.names = TRUE)
-  list_of_BHM_lists <- lapply(files_BHM, readRDS)
-  merged_BHM_list <- do.call(base::c, list_of_BHM_lists)
-  result_BHM <- do.call(rbind, merged_BHM_list)
-  
+  result_BHM <- read_calibration("BHM", c)
+
   result_BHM <- result_BHM %>% 
     mutate(Accuracy = ifelse(Accuracy==0, NA, Accuracy),
            Precision = ifelse(Precision==0, NA, Precision),
@@ -154,5 +153,5 @@ for (c in c(1,2,3,4)) {
   result_sense[[length(result_sense) + 1]] <- summary_BHM_row
 }
 
-final_result_BHM <- do.call(rbind, result_sense)%>% mutate(Model="mBART")
+final_result_BHM <- do.call(rbind, result_sense)%>% mutate(Model="BHM")
 final_result_BHM

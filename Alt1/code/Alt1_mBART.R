@@ -183,10 +183,10 @@ for (time in iter_start :iter_end){
   enroll1 <- screen1$enroll
   
   cat(time,
-    "th simulation on Pool 1 enrollment completed: ", m_enroll1,
-    " participants enrolled after screening ", screen1$n_screened,
-    " candidates in ", screen1$n_batches, " batch(es).\n",
-    sep = ""
+      "th simulation on Pool 1 enrollment completed: ", m_enroll1,
+      " participants enrolled after screening ", screen1$n_screened,
+      " candidates in ", screen1$n_batches, " batch(es).\n",
+      sep = ""
   )
   
   
@@ -271,8 +271,8 @@ for (time in iter_start :iter_end){
     
     # If no true sensitive subgroup exist; then set as NA
     result$AUC[new_time] <- result$AUC_stage2[new_time] <-  ifelse(length(unique(dat_external$S)) == 2L,
-                                  as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
-                                  NA_real_)
+                                                                   as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
+                                                                   NA_real_)
     
     rm(External_post, score_External_benefit_in_A)
   }
@@ -333,10 +333,10 @@ for (time in iter_start :iter_end){
   enroll2 <- screen2$enroll
   
   cat(time,
-    "th simulation on Pool 2 enrollment completed: ", m_enroll2,
-    " participants enrolled after screening ", screen2$n_screened,
-    " candidates in ", screen2$n_batches, " batch(es).\n",
-    sep = ""
+      "th simulation on Pool 2 enrollment completed: ", m_enroll2,
+      " participants enrolled after screening ", screen2$n_screened,
+      " candidates in ", screen2$n_batches, " batch(es).\n",
+      sep = ""
   )
   
   
@@ -369,7 +369,7 @@ for (time in iter_start :iter_end){
     post_eff_stage3 <- posterior_prob_eff(ATE_s_stage3, Delta_trial)
     eff_stage3 <- post_eff_stage3 > gamma_eff[interim + 1]
   }
-
+  
   subgroup_idx <- which(dat_external$S == 1)
   Sc_true <- which(dat_external$S==0) 
   Sc_pred <- setdiff(seq_len(nrow(dat_external)), subgroup_pred)
@@ -412,8 +412,8 @@ for (time in iter_start :iter_end){
   result$S2_true_prop_enrolled[new_time] <- mean(enroll2$S)
   # If no true sensitive subgroup exist; then set as NA
   result$AUC[new_time] <- result$AUC_stage3[new_time] <-  ifelse(length(unique(dat_external$S)) == 2L,
-                                as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
-                                NA_real_)
+                                                                 as.numeric(pROC::auc(pROC::roc(dat_external$S, score_External_benefit_in_A,direction = "<"))),
+                                                                 NA_real_)
   
   result$N_end[new_time] <- nrow(dat_stage3)
   
@@ -445,7 +445,7 @@ for (time in iter_start :iter_end){
   dir.create(data_outdir, recursive = TRUE, showWarnings = FALSE)
   saveRDS(list(ATE_list, PTE_list),
           file = file.path(data_outdir, 
-          paste0("Alt1_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000), "_train",Pool1,"_test",Pool2,"_s",iter_start,"_e",iter_end, ".rds")
+                           paste0("Alt1_mBART_eta",as.integer(eta*100),"_eff", as.integer(c*1000), "_train",Pool1,"_test",Pool2,"_s",iter_start,"_e",iter_end, ".rds")
           ))
   
   dir.create(results_outdir, recursive = TRUE, showWarnings = FALSE)

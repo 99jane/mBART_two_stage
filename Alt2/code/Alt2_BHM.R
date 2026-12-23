@@ -5,7 +5,7 @@ Pool1     <- as.numeric(args[3])
 Pool2     <- as.numeric(args[4])
 eta       <- as.numeric(args[5])
 r=c(0,1,2)
-c = 0.001
+c = 0.005
 gamma_eff <- 1 - c *r
 R <- iter_end - iter_start + 1
 
